@@ -11,11 +11,12 @@ const BEAD_RADIUS = 0.34;
 const BED_SURFACE_Y = 20;
 const DB_NAME = 'PrinterSimWallpaperDB';
 const DB_STORE = 'stateStore';
-const SETTINGS_KEY = 'appSettings_v6';
-const MODEL_KEY = 'customModel_v6';
-const WE_LAST_PROPS_KEY = 'weLastSnapshot_v6';
+const SETTINGS_KEY = 'appSettings_v7';
+const MODEL_KEY = 'customModel_v7';
+const WE_LAST_PROPS_KEY = 'weLastSnapshot_v7';
 
 const defaultSettings = {
+  showHud: true,
   filamentColor: '#00a8ff',
   use3mfColors: true,
   enableInfill: true,
@@ -1252,7 +1253,9 @@ window.addEventListener('drop', (e) => {
   }
 });
 
-// --- UI TABS & PANEL TOGGLE ---
+// --- UI TABS, HUD & PANEL TOGGLE ---
+const hudEl = document.getElementById('hud');
+const showHudToggle = document.getElementById('showHudToggle');
 const uiContainer = document.getElementById('ui-container');
 const toggleUiBtn = document.getElementById('toggleUiBtn');
 const closeUiBtn = document.getElementById('closeUiBtn');
@@ -1380,7 +1383,6 @@ document.querySelectorAll('#tab-camera button[data-cam]').forEach(btn => {
   });
 });
 
-// Lock camera disables mouse & manual joysticks, while keeping Auto Rotate active if enabled
 function setCameraLocked(locked, persist = true) {
   isCameraLocked = locked;
   appState.lockCamera = locked;
@@ -1440,6 +1442,13 @@ const rotYSlider = document.getElementById('rotYSlider');
 const rotYVal = document.getElementById('rotYVal');
 const rotZSlider = document.getElementById('rotZSlider');
 const rotZVal = document.getElementById('rotZVal');
+
+function setShowHud(visible, persist = true) {
+  appState.showHud = visible;
+  showHudToggle.checked = visible;
+  hudEl.classList.toggle('hidden-hud', !visible);
+  if (persist) saveSettings();
+}
 
 function reslicePreservingProgress() {
   if (!currentModelTriangles || currentModelTriangles.length === 0) return;
@@ -1556,7 +1565,6 @@ function setAutoRotate(enabled, persist = true) {
 }
 
 function setRotateSpeed(val, persist = true) {
-  // Snap near 0 to exact 0
   const cleanVal = Math.abs(val) < 0.05 ? 0 : Number(val.toFixed(1));
   appState.rotateSpeed = cleanVal;
   controls.autoRotateSpeed = cleanVal;
@@ -1582,6 +1590,7 @@ function wrapAngleDeg(deg) {
 }
 
 function applyAllSettingsToScene(shouldSlice = false) {
+  setShowHud(appState.showHud, false);
   use3mfColors = appState.use3mfColors;
   use3mfColorsToggle.checked = appState.use3mfColors;
   setFilamentColorHex(appState.filamentColor, false);
@@ -1631,6 +1640,8 @@ applyAllSettingsToScene(false);
     loadDefaultModel();
   }
 })();
+
+showHudToggle.addEventListener('change', (e) => setShowHud(e.target.checked, true));
 
 playPauseBtn.addEventListener('click', () => {
   if (printSpeed > 0) {
@@ -1758,6 +1769,10 @@ window.wallpaperPropertyListener = {
         uiContainer.classList.add('collapsed');
         toggleUiBtn.classList.remove('active');
       }
+    }
+
+    if (properties.showhud !== undefined && didWEPropChange('showhud', properties.showhud.value)) {
+      setShowHud(properties.showhud.value, true);
     }
 
     if (properties.modelfile && properties.modelfile.value) {
