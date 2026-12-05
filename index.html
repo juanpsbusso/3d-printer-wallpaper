@@ -62,6 +62,11 @@
       letter-spacing: 0.3px;
       color: var(--text-main);
       pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    #hud.hidden-hud {
+      display: none !important;
     }
 
     #hud .sep {
@@ -644,6 +649,14 @@
 
     <!-- TAB 2: PRINTER & SCENE -->
     <div id="tab-printer" class="tab-content">
+      <div class="control-group row">
+        <label for="showHudToggle">Show Layer Counter (HUD)</label>
+        <label class="switch">
+          <input type="checkbox" id="showHudToggle" checked />
+          <span class="slider-toggle"></span>
+        </label>
+      </div>
+
       <div class="control-group row">
         <label for="nightModeToggle">Night Mode</label>
         <label class="switch">
