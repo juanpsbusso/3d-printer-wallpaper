@@ -5,6 +5,47 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>3D Printer Simulator - Live Wallpaper</title>
   <link rel="stylesheet" href="style.css" />
+  <style>
+    #canvas3d {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+    #hud {
+      position: fixed;
+      z-index: 900;
+    }
+    #toggleUiBtn {
+      position: fixed !important;
+      top: 16px;
+      right: 16px;
+      z-index: 1000 !important;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(15, 18, 26, 0.72);
+      color: #ffffff;
+      font-size: 18px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(8px);
+    }
+    #toggleUiBtn.hidden-completely {
+      display: none !important;
+    }
+    #ui-container {
+      position: fixed;
+      top: 62px;
+      right: 16px;
+      z-index: 999 !important;
+    }
+    #ui-container.collapsed {
+      display: none !important;
+    }
+  </style>
   <script type="importmap">
     {
       "imports": {
