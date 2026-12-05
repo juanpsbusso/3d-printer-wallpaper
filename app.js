@@ -11,9 +11,9 @@ const BEAD_RADIUS = 0.34;
 const BED_SURFACE_Y = 20;
 const DB_NAME = 'PrinterSimWallpaperDB';
 const DB_STORE = 'stateStore';
-const SETTINGS_KEY = 'appSettings_v4';
-const MODEL_KEY = 'customModel_v4';
-const BOOT_TIMESTAMP = performance.now();
+const SETTINGS_KEY = 'appSettings_v6';
+const MODEL_KEY = 'customModel_v6';
+const WE_LAST_PROPS_KEY = 'weLastSnapshot_v6';
 
 const defaultSettings = {
   filamentColor: '#00a8ff',
@@ -22,6 +22,11 @@ const defaultSettings = {
   infillDensity: 20,
   printerColor: '#242730',
   chassisOpacity: 0.35,
+  bedColor: '#181a20',
+  showBedGrid: true,
+  bedGridColor: '#3a4052',
+  nozzleColor: '#f1c40f',
+  nightEdgeColor: '#00d2ff',
   bgColor: '#0d0f14',
   printSpeed: 1.0,
   nightMode: false,
@@ -37,10 +42,32 @@ const defaultSettings = {
   camTarget: [0, BED_SURFACE_Y + 38, 0]
 };
 
-let appState = { ...defaultSettings };
-let hasLoadedPersistedDB = false;
+function loadSyncSettings() {
+  try {
+    const rawLocal = localStorage.getItem(SETTINGS_KEY);
+    if (rawLocal) return { ...defaultSettings, ...JSON.parse(rawLocal) };
+  } catch (e) { /* ignore */ }
 
-// --- INDEXEDDB PERSISTENT DISK STORAGE FOR WALLPAPER ENGINE CEF ---
+  try {
+    if (window.name && window.name.startsWith('PSIM:')) {
+      return { ...defaultSettings, ...JSON.parse(window.name.slice(5)) };
+    }
+  } catch (e) { /* ignore */ }
+
+  return { ...defaultSettings };
+}
+
+let appState = loadSyncSettings();
+
+let lastWEProps = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(WE_LAST_PROPS_KEY) || '{}');
+  } catch (e) {
+    return {};
+  }
+})();
+
+// --- INDEXEDDB PERSISTENT DISK STORAGE ---
 function openStateDB() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1);
@@ -78,17 +105,19 @@ async function dbSet(key, val) {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-  } catch (e) {
-    // Ignore storage error
-  }
+  } catch (e) { /* ignore */ }
 }
 
 function saveSettings() {
   const snapshot = JSON.parse(JSON.stringify(appState));
-  dbSet(SETTINGS_KEY, snapshot);
+  const serialized = JSON.stringify(snapshot);
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(snapshot));
+    window.name = 'PSIM:' + serialized;
   } catch (e) { /* ignore */ }
+  try {
+    localStorage.setItem(SETTINGS_KEY, serialized);
+  } catch (e) { /* ignore */ }
+  dbSet(SETTINGS_KEY, snapshot);
 }
 
 let printSpeed = appState.printSpeed;
@@ -157,7 +186,7 @@ function scheduleCameraSave() {
       Number(controls.target.z.toFixed(2))
     ];
     saveSettings();
-  }, 200);
+  }, 150);
 }
 
 controls.addEventListener('change', scheduleCameraSave);
@@ -208,15 +237,23 @@ const railMaterial = new THREE.MeshStandardMaterial({
 });
 
 const bedMaterial = new THREE.MeshStandardMaterial({
-  color: '#181a20',
+  color: appState.bedColor,
   roughness: 0.65,
   metalness: 0.25
 });
 
 const bedNeonMaterial = new THREE.MeshBasicMaterial({
-  color: '#00d2ff',
+  color: appState.nightEdgeColor,
   transparent: true,
   opacity: 0.0
+});
+
+const nozzleMaterial = new THREE.MeshStandardMaterial({
+  color: appState.nozzleColor,
+  metalness: 0.9,
+  roughness: 0.2,
+  emissive: appState.nozzleColor,
+  emissiveIntensity: 0.15
 });
 
 const filamentMaterial = new THREE.MeshStandardMaterial({
@@ -310,9 +347,25 @@ const bedNeonOutline = new THREE.LineSegments(neonEdgesGeo, bedNeonMaterial);
 bedNeonOutline.position.y = -2;
 bedAssembly.add(bedNeonOutline);
 
-let bedGrid = new THREE.GridHelper(BED_SIZE, 16, 0x3a4052, 0x262a36);
-bedGrid.position.y = 0.2;
-bedAssembly.add(bedGrid);
+let bedGrid = null;
+
+function rebuildBedGrid() {
+  if (bedGrid) {
+    bedAssembly.remove(bedGrid);
+    bedGrid.geometry.dispose();
+    bedGrid.material.dispose();
+    bedGrid = null;
+  }
+
+  if (!appState.showBedGrid) return;
+
+  const primaryColor = new THREE.Color(isNightMode ? appState.nightEdgeColor : appState.bedGridColor);
+  const secondaryColor = primaryColor.clone().multiplyScalar(0.55);
+
+  bedGrid = new THREE.GridHelper(BED_SIZE, 16, primaryColor, secondaryColor);
+  bedGrid.position.y = 0.2;
+  bedAssembly.add(bedGrid);
+}
 
 function createBedWatermarkMesh() {
   const wmCanvas = document.createElement('canvas');
@@ -386,13 +439,7 @@ toolhead.add(heatsink);
 
 const nozzle = new THREE.Mesh(
   new THREE.ConeGeometry(3.2, 7, 16).rotateX(Math.PI),
-  new THREE.MeshStandardMaterial({
-    color: '#f1c40f',
-    metalness: 0.9,
-    roughness: 0.2,
-    emissive: '#ff6600',
-    emissiveIntensity: 0.15
-  })
+  nozzleMaterial
 );
 nozzle.position.y = -16.5;
 toolhead.add(nozzle);
@@ -465,9 +512,6 @@ function setNightMode(enabled, persist = true) {
   nightModeToggle.checked = enabled;
   nightModeBtn.classList.toggle('night-active', enabled);
 
-  bedAssembly.remove(bedGrid);
-  bedGrid.geometry.dispose();
-
   if (enabled) {
     const darkBg = '#050609';
     scene.background.set(darkBg);
@@ -484,13 +528,10 @@ function setNightMode(enabled, persist = true) {
     bedMaterial.color.set('#0b0d12');
     bedMaterial.roughness = 0.35;
     bedMaterial.metalness = 0.5;
+    bedNeonMaterial.color.set(appState.nightEdgeColor);
     bedNeonMaterial.opacity = 0.85;
 
-    bedGrid = new THREE.GridHelper(BED_SIZE, 16, 0x00a8ff, 0x102238);
-    bedGrid.position.y = 0.2;
-    bedAssembly.add(bedGrid);
-
-    bedWatermarkMesh.material.color.set('#38bdf8');
+    bedWatermarkMesh.material.color.set(appState.nightEdgeColor);
     bedWatermarkMesh.material.opacity = 0.36;
 
     filamentMaterial.roughness = 0.21;
@@ -500,7 +541,7 @@ function setNightMode(enabled, persist = true) {
 
     nozzleLight.intensity = 5.2;
     nozzleLight.distance = 95;
-    nozzle.material.emissiveIntensity = 0.65;
+    nozzleMaterial.emissiveIntensity = 0.65;
   } else {
     scene.background.set(userBgColor);
     scene.fog.color.set(userBgColor);
@@ -513,14 +554,10 @@ function setNightMode(enabled, persist = true) {
     rimLight.intensity = 0.35;
     rimLight.color.set('#99ccff');
 
-    bedMaterial.color.set('#181a20');
+    bedMaterial.color.set(appState.bedColor);
     bedMaterial.roughness = 0.65;
     bedMaterial.metalness = 0.25;
     bedNeonMaterial.opacity = 0.0;
-
-    bedGrid = new THREE.GridHelper(BED_SIZE, 16, 0x3a4052, 0x262a36);
-    bedGrid.position.y = 0.2;
-    bedAssembly.add(bedGrid);
 
     bedWatermarkMesh.material.color.set('#9aa6bd');
     bedWatermarkMesh.material.opacity = 0.26;
@@ -531,9 +568,10 @@ function setNightMode(enabled, persist = true) {
 
     nozzleLight.intensity = 2.2;
     nozzleLight.distance = 48;
-    nozzle.material.emissiveIntensity = 0.15;
+    nozzleMaterial.emissiveIntensity = 0.15;
   }
 
+  rebuildBedGrid();
   if (persist) saveSettings();
 }
 
@@ -1169,6 +1207,7 @@ function loadDefaultModel() {
 // --- .STL & .3MF FILE LOADING + PERSISTENT INDEXEDDB STORAGE ---
 const stlLoader = new STLLoader();
 const modelInput = document.getElementById('modelInput');
+let hasLoadedCustomModel = false;
 
 function loadModelFromBuffer(buffer, fileName, saveToStorage = true) {
   const lowerName = fileName.toLowerCase();
@@ -1180,13 +1219,13 @@ function loadModelFromBuffer(buffer, fileName, saveToStorage = true) {
       const geometry = stlLoader.parse(buffer);
       extractTrianglesFromGeometry(geometry, -Math.PI / 2);
     }
+    hasLoadedCustomModel = true;
   } catch (err) {
     console.error('Error loading model:', err);
     return;
   }
 
   if (saveToStorage) {
-    // Store raw ArrayBuffer directly in IndexedDB (no base64 overhead, supports large .3mf files)
     dbSet(MODEL_KEY, { name: fileName, buffer: buffer.slice(0) });
   }
 }
@@ -1341,6 +1380,7 @@ document.querySelectorAll('#tab-camera button[data-cam]').forEach(btn => {
   });
 });
 
+// Lock camera disables mouse & manual joysticks, while keeping Auto Rotate active if enabled
 function setCameraLocked(locked, persist = true) {
   isCameraLocked = locked;
   appState.lockCamera = locked;
@@ -1348,21 +1388,19 @@ function setCameraLocked(locked, persist = true) {
   lockCameraToggle.checked = locked;
 
   if (locked) {
-    controls.autoRotate = false;
     joyInput.orbitX = joyInput.orbitY = joyInput.panX = joyInput.panY = joyInput.zoomVel = 0;
     lockCameraBtn.textContent = '🔒 Locked';
     lockCameraBtn.classList.add('locked-active');
     cameraControlsWrapper.classList.add('pad-locked');
-    autoRotateGroup.classList.add('disabled');
-    rotateSpeedGroup.classList.add('disabled');
   } else {
-    controls.autoRotate = autoRotateToggle.checked;
     lockCameraBtn.textContent = '🔓 Free';
     lockCameraBtn.classList.remove('locked-active');
     cameraControlsWrapper.classList.remove('pad-locked');
-    autoRotateGroup.classList.remove('disabled');
-    rotateSpeedGroup.classList.toggle('disabled', !autoRotateToggle.checked);
   }
+
+  controls.autoRotate = autoRotateToggle.checked;
+  autoRotateGroup.classList.remove('disabled');
+  rotateSpeedGroup.classList.toggle('disabled', !autoRotateToggle.checked);
 
   if (persist) saveSettings();
 }
@@ -1380,6 +1418,12 @@ const infillVal = document.getElementById('infillVal');
 const printerInput = document.getElementById('printerColor');
 const chassisOpacitySlider = document.getElementById('chassisOpacitySlider');
 const chassisOpacityVal = document.getElementById('chassisOpacityVal');
+const bedColorInput = document.getElementById('bedColor');
+const showBedGridToggle = document.getElementById('showBedGridToggle');
+const bedGridColorGroup = document.getElementById('bedGridColorGroup');
+const bedGridColorInput = document.getElementById('bedGridColor');
+const nozzleColorInput = document.getElementById('nozzleColor');
+const nightEdgeColorInput = document.getElementById('nightEdgeColor');
 const bgInput = document.getElementById('bgColor');
 const speedSlider = document.getElementById('speedSlider');
 const speedVal = document.getElementById('speedVal');
@@ -1441,6 +1485,49 @@ function setPrinterColorHex(hex, persist = true) {
   if (persist) saveSettings();
 }
 
+function setBedColorHex(hex, persist = true) {
+  appState.bedColor = hex;
+  bedColorInput.value = hex;
+  if (!isNightMode) {
+    bedMaterial.color.set(hex);
+  }
+  if (persist) saveSettings();
+}
+
+function setShowBedGrid(enabled, persist = true) {
+  appState.showBedGrid = enabled;
+  showBedGridToggle.checked = enabled;
+  bedGridColorGroup.classList.toggle('disabled', !enabled);
+  rebuildBedGrid();
+  if (persist) saveSettings();
+}
+
+function setBedGridColorHex(hex, persist = true) {
+  appState.bedGridColor = hex;
+  bedGridColorInput.value = hex;
+  rebuildBedGrid();
+  if (persist) saveSettings();
+}
+
+function setNozzleColorHex(hex, persist = true) {
+  appState.nozzleColor = hex;
+  nozzleColorInput.value = hex;
+  nozzleMaterial.color.set(hex);
+  nozzleMaterial.emissive.set(hex);
+  if (persist) saveSettings();
+}
+
+function setNightEdgeColorHex(hex, persist = true) {
+  appState.nightEdgeColor = hex;
+  nightEdgeColorInput.value = hex;
+  bedNeonMaterial.color.set(hex);
+  if (isNightMode) {
+    bedWatermarkMesh.material.color.set(hex);
+    rebuildBedGrid();
+  }
+  if (persist) saveSettings();
+}
+
 function setBgColorHex(hex, persist = true) {
   userBgColor = hex;
   appState.bgColor = hex;
@@ -1463,18 +1550,18 @@ function setReverseLoop(enabled, persist = true) {
 function setAutoRotate(enabled, persist = true) {
   appState.autoRotate = enabled;
   autoRotateToggle.checked = enabled;
-  if (!isCameraLocked) {
-    controls.autoRotate = enabled;
-  }
+  controls.autoRotate = enabled;
   rotateSpeedGroup.classList.toggle('disabled', !enabled);
   if (persist) saveSettings();
 }
 
 function setRotateSpeed(val, persist = true) {
-  appState.rotateSpeed = val;
-  controls.autoRotateSpeed = val;
-  rotateSpeedSlider.value = val;
-  rotateSpeedVal.textContent = val.toFixed(1);
+  // Snap near 0 to exact 0
+  const cleanVal = Math.abs(val) < 0.05 ? 0 : Number(val.toFixed(1));
+  appState.rotateSpeed = cleanVal;
+  controls.autoRotateSpeed = cleanVal;
+  rotateSpeedSlider.value = cleanVal;
+  rotateSpeedVal.textContent = cleanVal > 0 ? `+${cleanVal.toFixed(1)}` : cleanVal.toFixed(1);
   if (persist) saveSettings();
 }
 
@@ -1500,6 +1587,11 @@ function applyAllSettingsToScene(shouldSlice = false) {
   setFilamentColorHex(appState.filamentColor, false);
   setPrinterColorHex(appState.printerColor, false);
   setChassisOpacity(appState.chassisOpacity, false);
+  setBedColorHex(appState.bedColor, false);
+  setShowBedGrid(appState.showBedGrid, false);
+  setBedGridColorHex(appState.bedGridColor, false);
+  setNozzleColorHex(appState.nozzleColor, false);
+  setNightEdgeColorHex(appState.nightEdgeColor, false);
   setBgColorHex(appState.bgColor, false);
   infillDensity = appState.infillDensity;
   infillSlider.value = appState.infillDensity;
@@ -1522,21 +1614,20 @@ function applyAllSettingsToScene(shouldSlice = false) {
   controls.update();
 }
 
-// --- ASYNC BOOT FROM PERSISTENT INDEXEDDB ---
+applyAllSettingsToScene(false);
+
 (async function bootFromDiskStorage() {
-  const savedSettings = await dbGet(SETTINGS_KEY);
-  if (savedSettings) {
-    appState = { ...defaultSettings, ...savedSettings };
-    hasLoadedPersistedDB = true;
+  const dbSettings = await dbGet(SETTINGS_KEY);
+  if (dbSettings && !localStorage.getItem(SETTINGS_KEY)) {
+    appState = { ...defaultSettings, ...dbSettings };
     applyAllSettingsToScene(false);
-  } else {
-    applyAllSettingsToScene(false);
+    saveSettings();
   }
 
   const savedModel = await dbGet(MODEL_KEY);
   if (savedModel && savedModel.buffer) {
     loadModelFromBuffer(savedModel.buffer, savedModel.name || 'model.stl', false);
-  } else {
+  } else if (!hasLoadedCustomModel) {
     loadDefaultModel();
   }
 })();
@@ -1575,6 +1666,11 @@ infillSlider.addEventListener('input', (e) => {
 
 printerInput.addEventListener('input', (e) => setPrinterColorHex(e.target.value, true));
 chassisOpacitySlider.addEventListener('input', (e) => setChassisOpacity(parseFloat(e.target.value), true));
+bedColorInput.addEventListener('input', (e) => setBedColorHex(e.target.value, true));
+showBedGridToggle.addEventListener('change', (e) => setShowBedGrid(e.target.checked, true));
+bedGridColorInput.addEventListener('input', (e) => setBedGridColorHex(e.target.value, true));
+nozzleColorInput.addEventListener('input', (e) => setNozzleColorHex(e.target.value, true));
+nightEdgeColorInput.addEventListener('input', (e) => setNightEdgeColorHex(e.target.value, true));
 bgInput.addEventListener('input', (e) => setBgColorHex(e.target.value, true));
 speedSlider.addEventListener('input', (e) => updateSpeed(parseFloat(e.target.value), true));
 autoRotateToggle.addEventListener('change', (e) => setAutoRotate(e.target.checked, true));
@@ -1638,6 +1734,21 @@ function weColorToHex(weColorString) {
   return '#' + new THREE.Color(rgb[0], rgb[1], rgb[2]).getHexString();
 }
 
+function didWEPropChange(propName, newVal) {
+  const serialized = JSON.stringify(newVal);
+  if (lastWEProps[propName] === undefined) {
+    lastWEProps[propName] = serialized;
+    try { localStorage.setItem(WE_LAST_PROPS_KEY, JSON.stringify(lastWEProps)); } catch (e) { /* ignore */ }
+    return false;
+  }
+  if (lastWEProps[propName] !== serialized) {
+    lastWEProps[propName] = serialized;
+    try { localStorage.setItem(WE_LAST_PROPS_KEY, JSON.stringify(lastWEProps)); } catch (e) { /* ignore */ }
+    return true;
+  }
+  return false;
+}
+
 window.wallpaperPropertyListener = {
   applyUserProperties: function (properties) {
     if (properties.showwebmenu !== undefined) {
@@ -1649,45 +1760,43 @@ window.wallpaperPropertyListener = {
       }
     }
 
-    // Load model chosen via Wallpaper Engine's native file picker if provided
     if (properties.modelfile && properties.modelfile.value) {
       const filePath = properties.modelfile.value;
-      const fileUrl = filePath.startsWith('file://') ? filePath : 'file:///' + filePath.replace(/\\/g, '/');
-      fetch(fileUrl)
-        .then(res => res.arrayBuffer())
-        .then(buf => loadModelFromBuffer(buf, filePath, true))
-        .catch(() => { /* ignore if file path is empty */ });
+      if (didWEPropChange('modelfile', filePath)) {
+        const fileUrl = filePath.startsWith('file://') ? filePath : 'file:///' + filePath.replace(/\\/g, '/');
+        fetch(fileUrl)
+          .then(res => res.arrayBuffer())
+          .then(buf => loadModelFromBuffer(buf, filePath, true))
+          .catch(() => { /* ignore */ });
+      }
     }
 
-    // Ignore Wallpaper Engine's initial default property bursts when user already has saved settings in IndexedDB
-    const isDuringBootBurst = (performance.now() - BOOT_TIMESTAMP) < 2000;
-    if (isDuringBootBurst && hasLoadedPersistedDB) {
-      return;
-    }
-
-    if (properties.nightmode !== undefined) {
+    if (properties.nightmode !== undefined && didWEPropChange('nightmode', properties.nightmode.value)) {
       setNightMode(properties.nightmode.value, true);
     }
-    if (properties.reverseloop !== undefined) {
+    if (properties.nightedgecolor && didWEPropChange('nightedgecolor', properties.nightedgecolor.value)) {
+      setNightEdgeColorHex(weColorToHex(properties.nightedgecolor.value), true);
+    }
+    if (properties.reverseloop !== undefined && didWEPropChange('reverseloop', properties.reverseloop.value)) {
       setReverseLoop(properties.reverseloop.value, true);
     }
-    if (properties.lockcamera !== undefined) {
+    if (properties.lockcamera !== undefined && didWEPropChange('lockcamera', properties.lockcamera.value)) {
       setCameraLocked(properties.lockcamera.value, true);
     }
-    if (properties.filamentcolor) {
+    if (properties.filamentcolor && didWEPropChange('filamentcolor', properties.filamentcolor.value)) {
       setFilamentColorHex(weColorToHex(properties.filamentcolor.value), true);
     }
-    if (properties.use3mfcolors !== undefined) {
-      use3mfColors = properties.use3mfColors.value;
+    if (properties.use3mfcolors !== undefined && didWEPropChange('use3mfcolors', properties.use3mfcolors.value)) {
+      use3mfColors = properties.use3mfcolors.value;
       appState.use3mfColors = use3mfColors;
       use3mfColorsToggle.checked = use3mfColors;
       syncFilamentMaterialMode();
       saveSettings();
     }
-    if (properties.enableinfill !== undefined) {
+    if (properties.enableinfill !== undefined && didWEPropChange('enableinfill', properties.enableinfill.value)) {
       setInfillEnabled(properties.enableinfill.value, true, true);
     }
-    if (properties.infilldensity !== undefined) {
+    if (properties.infilldensity !== undefined && didWEPropChange('infilldensity', properties.infilldensity.value)) {
       infillDensity = properties.infilldensity.value;
       appState.infillDensity = infillDensity;
       infillSlider.value = infillDensity;
@@ -1695,26 +1804,43 @@ window.wallpaperPropertyListener = {
       if (isInfillEnabled) reslicePreservingProgress();
       saveSettings();
     }
-    if (properties.printercolor) {
+    if (properties.printercolor && didWEPropChange('printercolor', properties.printercolor.value)) {
       setPrinterColorHex(weColorToHex(properties.printercolor.value), true);
     }
-    if (properties.chassisopacity !== undefined) {
+    if (properties.chassisopacity !== undefined && didWEPropChange('chassisopacity', properties.chassisopacity.value)) {
       setChassisOpacity(properties.chassisopacity.value, true);
     }
-    if (properties.bgcolor) {
+    if (properties.bedcolor && didWEPropChange('bedcolor', properties.bedcolor.value)) {
+      setBedColorHex(weColorToHex(properties.bedcolor.value), true);
+    }
+    if (properties.showbedgrid !== undefined && didWEPropChange('showbedgrid', properties.showbedgrid.value)) {
+      setShowBedGrid(properties.showbedgrid.value, true);
+    }
+    if (properties.bedgridcolor && didWEPropChange('bedgridcolor', properties.bedgridcolor.value)) {
+      setBedGridColorHex(weColorToHex(properties.bedgridcolor.value), true);
+    }
+    if (properties.nozzlecolor && didWEPropChange('nozzlecolor', properties.nozzlecolor.value)) {
+      setNozzleColorHex(weColorToHex(properties.nozzlecolor.value), true);
+    }
+    if (properties.bgcolor && didWEPropChange('bgcolor', properties.bgcolor.value)) {
       setBgColorHex(weColorToHex(properties.bgcolor.value), true);
     }
-    if (properties.printspeed !== undefined) {
+    if (properties.printspeed !== undefined && didWEPropChange('printspeed', properties.printspeed.value)) {
       updateSpeed(properties.printspeed.value, true);
     }
-    if (properties.autorotate !== undefined) {
+    if (properties.autorotate !== undefined && didWEPropChange('autorotate', properties.autorotate.value)) {
       setAutoRotate(properties.autorotate.value, true);
     }
-    if (properties.rotatespeed) {
+    if (properties.rotatespeed !== undefined && didWEPropChange('rotatespeed', properties.rotatespeed.value)) {
       setRotateSpeed(properties.rotatespeed.value, true);
     }
   }
 };
+
+window.addEventListener('beforeunload', saveSettings);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveSettings();
+});
 
 // --- ANIMATION LOOP ---
 const layerInfoEl = document.getElementById('layerInfo');
