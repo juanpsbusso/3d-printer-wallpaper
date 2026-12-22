@@ -1,145 +1,168 @@
 {
-  "title": "3D Printer Simulator",
-  "description": "Interactive CoreXY 3D printing live wallpaper with .3MF multicolor & .STL support, model scale/rotation, customizable Night Mode edges, bed/grid/nozzle colors, toggleable HUD, reverse loop playback, and locked auto-rotate camera.",
-  "type": "web",
-  "file": "index.html",
-  "general": {
-    "supportsaudioprocessing": false,
-    "properties": {
-      "showwebmenu": {
-        "order": 1,
-        "text": "Show Settings Gear Button",
-        "type": "bool",
-        "value": true
-      },
-      "showhud": {
-        "order": 2,
-        "text": "Show Layer Counter (HUD)",
-        "type": "bool",
-        "value": true
-      },
-      "modelfile": {
-        "order": 3,
-        "text": "Custom 3D Model (.stl / .3mf)",
-        "type": "file",
-        "fileType": "any"
-      },
-      "nightmode": {
-        "order": 4,
-        "text": "Night Mode",
-        "type": "bool",
-        "value": false
-      },
-      "nightedgecolor": {
-        "order": 5,
-        "text": "Night Mode Edge Color",
-        "type": "color",
-        "value": "0 0.82 1"
-      },
-      "reverseloop": {
-        "order": 6,
-        "text": "Reverse Loop",
-        "type": "bool",
-        "value": true
-      },
-      "lockcamera": {
-        "order": 7,
-        "text": "Lock Camera (Disable Mouse)",
-        "type": "bool",
-        "value": false
-      },
-      "filamentcolor": {
-        "order": 8,
-        "text": "Filament Color",
-        "type": "color",
-        "value": "0 0.66 1"
-      },
-      "use3mfcolors": {
-        "order": 9,
-        "text": "Use .3MF Embedded Colors",
-        "type": "bool",
-        "value": true
-      },
-      "enableinfill": {
-        "order": 10,
-        "text": "Print Infill",
-        "type": "bool",
-        "value": true
-      },
-      "infilldensity": {
-        "order": 11,
-        "text": "Infill Density (%)",
-        "type": "slider",
-        "min": 10,
-        "max": 60,
-        "value": 20
-      },
-      "printercolor": {
-        "order": 12,
-        "text": "Frame Color",
-        "type": "color",
-        "value": "0.14 0.15 0.19"
-      },
-      "chassisopacity": {
-        "order": 13,
-        "text": "Frame Opacity",
-        "type": "slider",
-        "min": 0.0,
-        "max": 1.0,
-        "value": 0.35
-      },
-      "bedcolor": {
-        "order": 14,
-        "text": "Bed Color",
-        "type": "color",
-        "value": "0.09 0.10 0.13"
-      },
-      "showbedgrid": {
-        "order": 15,
-        "text": "Show Bed Grid",
-        "type": "bool",
-        "value": true
-      },
-      "bedgridcolor": {
-        "order": 16,
-        "text": "Bed Grid Color",
-        "type": "color",
-        "value": "0.23 0.25 0.32"
-      },
-      "nozzlecolor": {
-        "order": 17,
-        "text": "Nozzle Color",
-        "type": "color",
-        "value": "0.95 0.77 0.06"
-      },
-      "bgcolor": {
-        "order": 18,
-        "text": "Background Color",
-        "type": "color",
-        "value": "0.05 0.06 0.08"
-      },
-      "printspeed": {
-        "order": 19,
-        "text": "Print Speed (0 = Pause)",
-        "type": "slider",
-        "min": 0.0,
-        "max": 5.0,
-        "value": 1.0
-      },
-      "autorotate": {
-        "order": 20,
-        "text": "Auto Rotate Camera",
-        "type": "bool",
-        "value": true
-      },
-      "rotatespeed": {
-        "order": 21,
-        "text": "Camera Rotate Speed (- / +)",
-        "type": "slider",
-        "min": -3.0,
-        "max": 3.0,
-        "value": 0.5
-      }
-    }
-  }
+	"contentrating" : "Everyone",
+	"description" : "Interactive 3D printing live wallpaper with selectable iconic printers (Voron 2.4, Bambu Lab X1C, Prusa MK4, Ender 3), CoreXY & Bedslinger kinematics, Night Mode, reverse loop playback, analog camera joysticks, and custom .STL/.3MF multicolor support.",
+	"file" : "index.html",
+	"general" : 
+	{
+		"properties" : 
+		{
+			"autorotate" : 
+			{
+				"index" : 12,
+				"order" : 112,
+				"text" : "Auto Rotate Camera",
+				"type" : "bool",
+				"value" : true
+			},
+			"bgcolor" : 
+			{
+				"index" : 10,
+				"order" : 110,
+				"text" : "Background Color",
+				"type" : "color",
+				"value" : "0.05 0.06 0.08"
+			},
+			"chassisopacity" : 
+			{
+				"index" : 9,
+				"max" : 1,
+				"min" : 0,
+				"order" : 109,
+				"text" : "Frame Opacity",
+				"type" : "slider",
+				"value" : 0.35
+			},
+			"enableinfill" : 
+			{
+				"index" : 6,
+				"order" : 106,
+				"text" : "Print Infill (Uncheck for Walls Only)",
+				"type" : "bool",
+				"value" : true
+			},
+			"filamentcolor" : 
+			{
+				"index" : 5,
+				"order" : 105,
+				"text" : "Filament Color",
+				"type" : "color",
+				"value" : "0 0.66 1"
+			},
+			"infilldensity" : 
+			{
+				"index" : 7,
+				"max" : 60,
+				"min" : 10,
+				"order" : 107,
+				"text" : "Infill Density (%)",
+				"type" : "slider",
+				"value" : 25
+			},
+			"lockcamera" : 
+			{
+				"index" : 4,
+				"order" : 104,
+				"text" : "Lock Camera Position",
+				"type" : "bool",
+				"value" : false
+			},
+			"nightmode" : 
+			{
+				"index" : 2,
+				"order" : 102,
+				"text" : "Night Mode",
+				"type" : "bool",
+				"value" : false
+			},
+			"printercolor" : 
+			{
+				"index" : 8,
+				"order" : 108,
+				"text" : "Frame Color",
+				"type" : "color",
+				"value" : "0.14 0.15 0.19"
+			},
+			"printermodel" : 
+			{
+				"index" : 1,
+				"options" : 
+				[
+					{
+						"label" : "Voron 2.4 (CoreXY + StealthBurner)",
+						"value" : "voron"
+					},
+					{
+						"label" : "Bambu Lab X1C (CoreXY)",
+						"value" : "bambu"
+					},
+					{
+						"label" : "Prusa MK4 (Bedslinger + Nextruder)",
+						"value" : "prusa"
+					},
+					{
+						"label" : "Creality Ender 3 (Bedslinger)",
+						"value" : "ender3"
+					}
+				],
+				"order" : 101,
+				"text" : "Printer Model & Toolhead",
+				"type" : "combo",
+				"value" : "voron"
+			},
+			"printspeed" : 
+			{
+				"index" : 11,
+				"max" : 5,
+				"min" : 0,
+				"order" : 111,
+				"text" : "Print Speed (0 = Pause)",
+				"type" : "slider",
+				"value" : 1
+			},
+			"reverseloop" : 
+			{
+				"index" : 3,
+				"order" : 103,
+				"text" : "Reverse Loop",
+				"type" : "bool",
+				"value" : true
+			},
+			"rotatespeed" : 
+			{
+				"index" : 13,
+				"max" : 3,
+				"min" : -3,
+				"order" : 113,
+				"text" : "Camera Rotate Speed (- / +)",
+				"type" : "slider",
+				"value" : 0.4
+			},
+			"schemecolor" : 
+			{
+				"order" : 0,
+				"text" : "ui_browse_properties_scheme_color",
+				"type" : "color",
+				"value" : "0.7529411764705882 0.7529411764705882 0.7529411764705882"
+			},
+			"showwebmenu" : 
+			{
+				"index" : 0,
+				"order" : 100,
+				"text" : "Show Settings Gear Button (Load .STL/.3MF inside)",
+				"type" : "bool",
+				"value" : true
+			}
+		},
+		"supportsaudioprocessing" : false
+	},
+	"preview" : "preview.jpg",
+	"ratingsex" : "none",
+	"ratingviolence" : "none",
+	"tags" : [ "Technology" ],
+	"title" : "3D Printer Simulator",
+	"type" : "Web",
+	"version" : 7,
+	"visibility" : "public",
+	"workshopid" : "3844833228",
+	"workshopurl" : "steam://url/CommunityFilePage/3844833228"
 }

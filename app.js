@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { unzipSync, strFromU8 } from 'fflate';
+import { buildPrinterAssembly, PRINTER_MODELS } from './printers.js';
 
 // --- GENERAL CONFIGURATION & PERSISTENT STATE ---
 const BED_SIZE = 160;
@@ -16,11 +17,12 @@ const MODEL_KEY = 'customModel_v7';
 const WE_LAST_PROPS_KEY = 'weLastSnapshot_v7';
 
 const defaultSettings = {
+  printerModel: 'voron',
   showHud: true,
   filamentColor: '#00a8ff',
   use3mfColors: true,
   enableInfill: true,
-  infillDensity: 20,
+  infillDensity: 25,
   printerColor: '#242730',
   chassisOpacity: 0.35,
   bedColor: '#181a20',
@@ -34,7 +36,7 @@ const defaultSettings = {
   reverseLoop: true,
   lockCamera: false,
   autoRotate: true,
-  rotateSpeed: 0.5,
+  rotateSpeed: 0.4,
   modelScale: 100,
   rotX: 0,
   rotY: 0,
@@ -43,14 +45,20 @@ const defaultSettings = {
   camTarget: [0, BED_SURFACE_Y + 38, 0]
 };
 
+let hasSavedLocalSettings = false;
+
 function loadSyncSettings() {
   try {
     const rawLocal = localStorage.getItem(SETTINGS_KEY);
-    if (rawLocal) return { ...defaultSettings, ...JSON.parse(rawLocal) };
+    if (rawLocal) {
+      hasSavedLocalSettings = true;
+      return { ...defaultSettings, ...JSON.parse(rawLocal) };
+    }
   } catch (e) { /* ignore */ }
 
   try {
     if (window.name && window.name.startsWith('PSIM:')) {
+      hasSavedLocalSettings = true;
       return { ...defaultSettings, ...JSON.parse(window.name.slice(5)) };
     }
   } catch (e) { /* ignore */ }
@@ -201,8 +209,14 @@ scene.add(ambientLight);
 const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
 keyLight.position.set(160, 280, 190);
 keyLight.castShadow = true;
-keyLight.shadow.mapSize.width = 1024;
-keyLight.shadow.mapSize.height = 1024;
+keyLight.shadow.mapSize.width = 2048;
+keyLight.shadow.mapSize.height = 2048;
+keyLight.shadow.camera.left = -140;
+keyLight.shadow.camera.right = 140;
+keyLight.shadow.camera.top = 180;
+keyLight.shadow.camera.bottom = -80;
+keyLight.shadow.camera.near = 50;
+keyLight.shadow.camera.far = 650;
 keyLight.shadow.bias = -0.0005;
 scene.add(keyLight);
 
@@ -235,6 +249,48 @@ const railMaterial = new THREE.MeshStandardMaterial({
   transparent: true,
   opacity: 0.45,
   depthWrite: false
+});
+
+const accentMaterial = new THREE.MeshStandardMaterial({
+  color: '#e11d48',
+  roughness: 0.42,
+  metalness: 0.35,
+  transparent: true,
+  opacity: appState.chassisOpacity,
+  depthWrite: false
+});
+
+const darkDetailMaterial = new THREE.MeshStandardMaterial({
+  color: '#151821',
+  roughness: 0.55,
+  metalness: 0.45,
+  transparent: true,
+  opacity: appState.chassisOpacity,
+  depthWrite: false
+});
+
+const ledMaterial = new THREE.MeshStandardMaterial({
+  color: '#38bdf8',
+  emissive: '#38bdf8',
+  emissiveIntensity: 0.9,
+  roughness: 0.2,
+  metalness: 0.1,
+  transparent: true,
+  opacity: 0.9
+});
+
+const heatsinkMaterial = new THREE.MeshStandardMaterial({
+  color: '#c0392b',
+  metalness: 0.7,
+  roughness: 0.3,
+  transparent: true,
+  opacity: 1.0
+});
+
+const moltenTipMaterial = new THREE.MeshBasicMaterial({
+  color: appState.filamentColor,
+  transparent: true,
+  opacity: 0.9
 });
 
 const bedMaterial = new THREE.MeshStandardMaterial({
@@ -284,56 +340,13 @@ function syncFilamentMaterialMode() {
   filamentMaterial.needsUpdate = true;
 }
 
-// --- PRINTER ASSEMBLY (FIXED BED + FLYING GANTRY) ---
+// --- PRINTER ASSEMBLY (MODULAR COREXY & BEDSLINGER MODELS) ---
 const printerGroup = new THREE.Group();
 const frameStructureGroup = new THREE.Group();
 printerGroup.add(frameStructureGroup);
 scene.add(printerGroup);
 
-function buildPrinter() {
-  const frameW = BED_SIZE + 50;
-  const frameH = BUILD_HEIGHT + 60;
-  const pillarSize = 10;
-
-  const pillarGeo = new THREE.BoxGeometry(pillarSize, frameH, pillarSize);
-  const offsets = [
-    [-frameW / 2, frameH / 2, -frameW / 2],
-    [frameW / 2, frameH / 2, -frameW / 2],
-    [-frameW / 2, frameH / 2, frameW / 2],
-    [frameW / 2, frameH / 2, frameW / 2]
-  ];
-
-  offsets.forEach(([x, y, z]) => {
-    const pillar = new THREE.Mesh(pillarGeo, chassisMaterial);
-    pillar.position.set(x, y, z);
-    frameStructureGroup.add(pillar);
-  });
-
-  const beamXGeo = new THREE.BoxGeometry(frameW + pillarSize, pillarSize, pillarSize);
-  const beamZGeo = new THREE.BoxGeometry(pillarSize, pillarSize, frameW + pillarSize);
-
-  [pillarSize / 2, frameH - pillarSize / 2].forEach(y => {
-    [-frameW / 2, frameW / 2].forEach(pos => {
-      const bx = new THREE.Mesh(beamXGeo, chassisMaterial);
-      bx.position.set(0, y, pos);
-      frameStructureGroup.add(bx);
-
-      const bz = new THREE.Mesh(beamZGeo, chassisMaterial);
-      bz.position.set(pos, y, 0);
-      frameStructureGroup.add(bz);
-    });
-  });
-
-  const zRodGeo = new THREE.CylinderGeometry(2.5, 2.5, frameH - 16, 12);
-  [[-frameW / 2 + 12, -frameW / 2 + 12], [frameW / 2 - 12, -frameW / 2 + 12],
-   [-frameW / 2 + 12, frameW / 2 - 12], [frameW / 2 - 12, frameW / 2 - 12]].forEach(([x, z]) => {
-    const rod = new THREE.Mesh(zRodGeo, railMaterial);
-    rod.position.set(x, frameH / 2, z);
-    frameStructureGroup.add(rod);
-  });
-}
-
-buildPrinter();
+let currentKinematics = 'corexy';
 
 const bedAssembly = new THREE.Group();
 bedAssembly.position.y = BED_SURFACE_Y;
@@ -408,35 +421,17 @@ const gantryYAssembly = new THREE.Group();
 gantryYAssembly.position.y = BED_SURFACE_Y + 20;
 printerGroup.add(gantryYAssembly);
 
-const sideRailGeo = new THREE.CylinderGeometry(2.5, 2.5, BED_SIZE + 30, 12).rotateX(Math.PI / 2);
-[-BED_SIZE / 2 - 13, BED_SIZE / 2 + 13].forEach(x => {
-  const sRail = new THREE.Mesh(sideRailGeo, railMaterial);
-  gantryYAssembly.add(sRail);
-});
+const gantrySideRailsGroup = new THREE.Group();
+gantryYAssembly.add(gantrySideRailsGroup);
 
 const gantryBridge = new THREE.Group();
-const xRail = new THREE.Mesh(
-  new THREE.CylinderGeometry(3, 3, BED_SIZE + 26, 12).rotateZ(Math.PI / 2),
-  railMaterial
-);
-gantryBridge.add(xRail);
+const gantryBridgeRailsGroup = new THREE.Group();
+gantryBridge.add(gantryBridgeRailsGroup);
 gantryYAssembly.add(gantryBridge);
 
 const toolhead = new THREE.Group();
-const carriage = new THREE.Mesh(new THREE.BoxGeometry(22, 24, 22), chassisMaterial);
-carriage.position.y = 8;
-toolhead.add(carriage);
-
-const heatsinkMaterial = new THREE.MeshStandardMaterial({
-  color: '#c0392b',
-  metalness: 0.7,
-  roughness: 0.3,
-  transparent: true,
-  opacity: 1.0
-});
-const heatsink = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 14, 16), heatsinkMaterial);
-heatsink.position.y = -6;
-toolhead.add(heatsink);
+const toolheadBodyGroup = new THREE.Group();
+toolhead.add(toolheadBodyGroup);
 
 const nozzle = new THREE.Mesh(
   new THREE.ConeGeometry(3.2, 7, 16).rotateX(Math.PI),
@@ -445,11 +440,53 @@ const nozzle = new THREE.Mesh(
 nozzle.position.y = -16.5;
 toolhead.add(nozzle);
 
+const moltenTip = new THREE.Mesh(
+  new THREE.SphereGeometry(0.95, 10, 10),
+  moltenTipMaterial
+);
+moltenTip.position.y = -20.0;
+moltenTip.visible = false;
+toolhead.add(moltenTip);
+
 const nozzleLight = new THREE.PointLight('#ff9933', 2.2, 48);
 nozzleLight.position.set(0, -18, 0);
 toolhead.add(nozzleLight);
 
 gantryBridge.add(toolhead);
+
+function setPrinterModel(modelId, persist = true) {
+  const validId = PRINTER_MODELS[modelId] ? modelId : 'voron';
+  appState.printerModel = validId;
+  if (typeof printerModelSelect !== 'undefined' && printerModelSelect) {
+    printerModelSelect.value = validId;
+  }
+
+  const config = buildPrinterAssembly(validId, {
+    BED_SIZE,
+    BUILD_HEIGHT,
+    frameStructureGroup,
+    gantrySideRailsGroup,
+    gantryBridgeRailsGroup,
+    toolheadBodyGroup,
+    materials: {
+      chassisMaterial,
+      railMaterial,
+      accentMaterial,
+      darkDetailMaterial,
+      ledMaterial,
+      heatsinkMaterial
+    }
+  });
+
+  currentKinematics = config.kinematics;
+  bedAssembly.position.z = 0;
+  gantryBridge.position.z = 0;
+
+  if (typeof chassisOpacitySlider !== 'undefined' && chassisOpacitySlider) {
+    setChassisOpacity(appState.chassisOpacity, false);
+  }
+  if (persist) saveSettings();
+}
 
 function applyCameraPreset(view) {
   const focusY = BED_SURFACE_Y + 38;
@@ -476,32 +513,39 @@ function setChassisOpacity(alpha, persist = true) {
 
   if (val <= 0.01) {
     frameStructureGroup.visible = false;
-    gantryYAssembly.children.forEach(child => {
-      if (child !== gantryBridge) child.visible = false;
-    });
-    xRail.visible = false;
-    carriage.visible = false;
-    heatsink.visible = false;
+    gantrySideRailsGroup.visible = false;
+    gantryBridgeRailsGroup.visible = false;
+    toolheadBodyGroup.visible = false;
   } else {
     frameStructureGroup.visible = true;
-    gantryYAssembly.children.forEach(child => {
-      child.visible = true;
-    });
-    xRail.visible = true;
-    carriage.visible = true;
-    heatsink.visible = true;
+    gantrySideRailsGroup.visible = true;
+    gantryBridgeRailsGroup.visible = true;
+    toolheadBodyGroup.visible = true;
+
+    const opaqueDepth = val > 0.85;
 
     chassisMaterial.opacity = val;
-    chassisMaterial.depthWrite = val > 0.85;
+    chassisMaterial.depthWrite = opaqueDepth;
     chassisMaterial.needsUpdate = true;
 
     railMaterial.opacity = Math.min(1.0, val * 1.15);
-    railMaterial.depthWrite = val > 0.85;
+    railMaterial.depthWrite = opaqueDepth;
     railMaterial.needsUpdate = true;
+
+    accentMaterial.opacity = Math.min(1.0, val * 1.25);
+    accentMaterial.depthWrite = val > 0.75;
+    accentMaterial.needsUpdate = true;
+
+    darkDetailMaterial.opacity = Math.min(1.0, val * 1.2);
+    darkDetailMaterial.depthWrite = val > 0.75;
+    darkDetailMaterial.needsUpdate = true;
 
     heatsinkMaterial.opacity = Math.min(1.0, val * 1.35);
     heatsinkMaterial.depthWrite = val > 0.7;
     heatsinkMaterial.needsUpdate = true;
+
+    ledMaterial.opacity = Math.min(1.0, val * 1.6);
+    ledMaterial.needsUpdate = true;
   }
 
   if (persist) saveSettings();
@@ -669,18 +713,26 @@ function generateLayerInfill(perimeterSegObjs, sliceY, layerIndex, densityPercen
       const t = ((p1.x - ox) * sz - (p1.z - oz) * sx) / denom;
       const s = ((p1.x - ox) * dz - (p1.z - oz) * dx) / denom;
 
-      if (s >= 0 && s <= 1) {
+      if (s >= 0 && s < 1) {
         hits.push({ t, color });
       }
     }
 
     hits.sort((a, b) => a.t - b.t);
 
-    for (let k = 0; k + 1 < hits.length; k += 2) {
-      const tStart = hits[k].t + margin;
-      const tEnd = hits[k + 1].t - margin;
+    // Deduplicate near-identical t hits (e.g. scanline grazing a shared vertex)
+    const cleanHits = [];
+    for (let h = 0; h < hits.length; h++) {
+      if (cleanHits.length === 0 || Math.abs(hits[h].t - cleanHits[cleanHits.length - 1].t) > 1e-4) {
+        cleanHits.push(hits[h]);
+      }
+    }
+
+    for (let k = 0; k + 1 < cleanHits.length; k += 2) {
+      const tStart = cleanHits[k].t + margin;
+      const tEnd = cleanHits[k + 1].t - margin;
       if (tEnd - tStart > 1.2) {
-        const segColor = hits[k].color || fallbackColor;
+        const segColor = cleanHits[k].color || fallbackColor;
         infillSegs.push({
           p1: new THREE.Vector3(ox + tStart * dx, sliceY, oz + tStart * dz),
           p2: new THREE.Vector3(ox + tEnd * dx, sliceY, oz + tEnd * dz),
@@ -1088,7 +1140,8 @@ function sliceCurrentModel() {
 
     if (rawSegObjs.length === 0) continue;
 
-    layerStartIndices.push({ layer: l + 1, segIndex: toolpathPoints.length });
+    const displayLayer = layerStartIndices.length + 1;
+    layerStartIndices.push({ layer: displayLayer, segIndex: toolpathPoints.length });
 
     const orderedPerimeter = orderSegmentObjects(rawSegObjs);
     let subdividedInfill = [];
@@ -1111,7 +1164,8 @@ function sliceCurrentModel() {
         toolpathPoints.push({
           start: seg.p1,
           end: seg.p2,
-          layer: l + 1
+          layer: displayLayer,
+          color: seg.color
         });
       }
     }
@@ -1155,18 +1209,45 @@ function intersectEdge(p1, p2, y, outPts) {
 
 function orderSegmentObjects(segObjs) {
   const n = segObjs.length;
+  if (n <= 1) return segObjs;
+
   const result = new Array(n);
   const used = new Uint8Array(n);
   let currentPos = segObjs[0].p1;
   let count = 0;
+
+  // Spatial grid acceleration for dense layers
+  const useGrid = n > 64;
+  const cellSize = 6.0;
+  const invCell = 1 / cellSize;
+  let grid = null;
+
+  if (useGrid) {
+    grid = new Map();
+    const insertPoint = (x, z, idx) => {
+      const cx = Math.floor(x * invCell);
+      const cz = Math.floor(z * invCell);
+      const key = (cx + 10000) * 20001 + (cz + 10000);
+      let bucket = grid.get(key);
+      if (!bucket) {
+        bucket = [];
+        grid.set(key, bucket);
+      }
+      bucket.push(idx);
+    };
+    for (let j = 0; j < n; j++) {
+      insertPoint(segObjs[j].p1.x, segObjs[j].p1.z, j);
+      insertPoint(segObjs[j].p2.x, segObjs[j].p2.z, j);
+    }
+  }
 
   for (let i = 0; i < n; i++) {
     let bestIdx = -1;
     let bestDist = Infinity;
     let flip = false;
 
-    for (let j = 0; j < n; j++) {
-      if (used[j]) continue;
+    const testCandidate = (j) => {
+      if (used[j]) return;
       const seg = segObjs[j];
       const dx0 = currentPos.x - seg.p1.x;
       const dz0 = currentPos.z - seg.p1.z;
@@ -1183,6 +1264,27 @@ function orderSegmentObjects(segObjs) {
         bestDist = d1;
         bestIdx = j;
         flip = true;
+      }
+    };
+
+    if (useGrid) {
+      const cx = Math.floor(currentPos.x * invCell);
+      const cz = Math.floor(currentPos.z * invCell);
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const key = (cx + ox + 10000) * 20001 + (cz + oz + 10000);
+          const bucket = grid.get(key);
+          if (!bucket) continue;
+          for (let b = 0; b < bucket.length; b++) {
+            testCandidate(bucket[b]);
+          }
+        }
+      }
+    }
+
+    if (bestIdx === -1) {
+      for (let j = 0; j < n; j++) {
+        testCandidate(j);
       }
     }
 
@@ -1411,6 +1513,7 @@ lockCameraBtn.addEventListener('click', () => setCameraLocked(!isCameraLocked, t
 lockCameraToggle.addEventListener('change', (e) => setCameraLocked(e.target.checked, true));
 
 // --- CUSTOMIZATION & MODEL TRANSFORM CONTROLS ---
+const printerModelSelect = document.getElementById('printerModelSelect');
 const filamentInput = document.getElementById('filamentColor');
 const use3mfColorsToggle = document.getElementById('use3mfColorsToggle');
 const infillToggle = document.getElementById('infillToggle');
@@ -1450,11 +1553,20 @@ function setShowHud(visible, persist = true) {
   if (persist) saveSettings();
 }
 
+let resliceTimeout = null;
 function reslicePreservingProgress() {
+  clearTimeout(resliceTimeout);
   if (!currentModelTriangles || currentModelTriangles.length === 0) return;
   const prevProgress = totalSegments > 0 ? currentSegmentFloat / totalSegments : 0;
   sliceCurrentModel();
   currentSegmentFloat = prevProgress * totalSegments;
+}
+
+function scheduleReslice(delayMs = 120) {
+  clearTimeout(resliceTimeout);
+  resliceTimeout = setTimeout(() => {
+    reslicePreservingProgress();
+  }, delayMs);
 }
 
 function setInfillEnabled(enabled, persist = true, shouldSlice = true) {
@@ -1590,6 +1702,7 @@ function wrapAngleDeg(deg) {
 }
 
 function applyAllSettingsToScene(shouldSlice = false) {
+  setPrinterModel(appState.printerModel, false);
   setShowHud(appState.showHud, false);
   use3mfColors = appState.use3mfColors;
   use3mfColorsToggle.checked = appState.use3mfColors;
@@ -1641,6 +1754,7 @@ applyAllSettingsToScene(false);
   }
 })();
 
+printerModelSelect.addEventListener('change', (e) => setPrinterModel(e.target.value, true));
 showHudToggle.addEventListener('change', (e) => setShowHud(e.target.checked, true));
 
 playPauseBtn.addEventListener('click', () => {
@@ -1670,9 +1784,12 @@ infillSlider.addEventListener('input', (e) => {
   appState.infillDensity = infillDensity;
   infillVal.textContent = `${infillDensity}%`;
   if (isInfillEnabled) {
-    reslicePreservingProgress();
+    scheduleReslice(120);
   }
   saveSettings();
+});
+infillSlider.addEventListener('change', () => {
+  if (isInfillEnabled) reslicePreservingProgress();
 });
 
 printerInput.addEventListener('input', (e) => setPrinterColorHex(e.target.value, true));
@@ -1690,30 +1807,34 @@ rotateSpeedSlider.addEventListener('input', (e) => setRotateSpeed(parseFloat(e.t
 modelScaleSlider.addEventListener('input', (e) => {
   appState.modelScale = parseInt(e.target.value, 10);
   updateTransformUI();
-  reslicePreservingProgress();
+  scheduleReslice(120);
   saveSettings();
 });
+modelScaleSlider.addEventListener('change', reslicePreservingProgress);
 
 rotXSlider.addEventListener('input', (e) => {
   appState.rotX = parseInt(e.target.value, 10);
   updateTransformUI();
-  reslicePreservingProgress();
+  scheduleReslice(120);
   saveSettings();
 });
+rotXSlider.addEventListener('change', reslicePreservingProgress);
 
 rotYSlider.addEventListener('input', (e) => {
   appState.rotY = parseInt(e.target.value, 10);
   updateTransformUI();
-  reslicePreservingProgress();
+  scheduleReslice(120);
   saveSettings();
 });
+rotYSlider.addEventListener('change', reslicePreservingProgress);
 
 rotZSlider.addEventListener('input', (e) => {
   appState.rotZ = parseInt(e.target.value, 10);
   updateTransformUI();
-  reslicePreservingProgress();
+  scheduleReslice(120);
   saveSettings();
 });
+rotZSlider.addEventListener('change', reslicePreservingProgress);
 
 document.getElementById('rotX90Btn').addEventListener('click', () => {
   appState.rotX = wrapAngleDeg(appState.rotX + 90);
@@ -1750,7 +1871,8 @@ function didWEPropChange(propName, newVal) {
   if (lastWEProps[propName] === undefined) {
     lastWEProps[propName] = serialized;
     try { localStorage.setItem(WE_LAST_PROPS_KEY, JSON.stringify(lastWEProps)); } catch (e) { /* ignore */ }
-    return false;
+    // On a fresh install without local web-UI settings, apply Wallpaper Engine's initial property values
+    return !hasSavedLocalSettings;
   }
   if (lastWEProps[propName] !== serialized) {
     lastWEProps[propName] = serialized;
@@ -1769,6 +1891,10 @@ window.wallpaperPropertyListener = {
         uiContainer.classList.add('collapsed');
         toggleUiBtn.classList.remove('active');
       }
+    }
+
+    if (properties.printermodel !== undefined && didWEPropChange('printermodel', properties.printermodel.value)) {
+      setPrinterModel(properties.printermodel.value, true);
     }
 
     if (properties.showhud !== undefined && didWEPropChange('showhud', properties.showhud.value)) {
@@ -1862,6 +1988,19 @@ const layerInfoEl = document.getElementById('layerInfo');
 const progressInfoEl = document.getElementById('progressInfo');
 
 const clock = new THREE.Clock();
+let elapsedTime = 0;
+
+// Reusable scratch objects (zero per-frame allocations)
+const _joyOffset = new THREE.Vector3();
+const _joySpherical = new THREE.Spherical();
+const _joyForward = new THREE.Vector3();
+const _joyRight = new THREE.Vector3();
+const _joyUp = new THREE.Vector3();
+
+let lastHudLayer = -1;
+let lastHudTotalLayers = -1;
+let lastHudPct = -1;
+let lastHudDir = 0;
 
 function applySmoothJoystickCamera(dt) {
   if (isCameraLocked) return;
@@ -1882,32 +2021,31 @@ function applySmoothJoystickCamera(dt) {
 
   if (!hasMotion) return;
 
-  const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
-  const spherical = new THREE.Spherical().setFromVector3(offset);
+  _joyOffset.subVectors(camera.position, controls.target);
+  _joySpherical.setFromVector3(_joyOffset);
 
-  spherical.theta -= joySmooth.orbitX * 1.6 * dt;
-  spherical.phi = THREE.MathUtils.clamp(spherical.phi + joySmooth.orbitY * 1.4 * dt, 0.15, Math.PI - 0.15);
+  _joySpherical.theta -= joySmooth.orbitX * 1.6 * dt;
+  _joySpherical.phi = THREE.MathUtils.clamp(_joySpherical.phi + joySmooth.orbitY * 1.4 * dt, 0.15, Math.PI - 0.15);
 
-  spherical.radius = THREE.MathUtils.clamp(
-    spherical.radius * (1 + joySmooth.zoomVel * 1.1 * dt),
+  _joySpherical.radius = THREE.MathUtils.clamp(
+    _joySpherical.radius * (1 + joySmooth.zoomVel * 1.1 * dt),
     controls.minDistance,
     controls.maxDistance
   );
 
-  offset.setFromSpherical(spherical);
-  camera.position.copy(controls.target).add(offset);
+  _joyOffset.setFromSpherical(_joySpherical);
+  camera.position.copy(controls.target).add(_joyOffset);
 
-  const forward = new THREE.Vector3();
-  camera.getWorldDirection(forward);
-  const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
-  const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+  camera.getWorldDirection(_joyForward);
+  _joyRight.crossVectors(_joyForward, camera.up).normalize();
+  _joyUp.crossVectors(_joyRight, _joyForward).normalize();
 
   const panSpeed = 140 * dt;
-  controls.target.addScaledVector(right, joySmooth.panX * panSpeed);
-  camera.position.addScaledVector(right, joySmooth.panX * panSpeed);
+  controls.target.addScaledVector(_joyRight, joySmooth.panX * panSpeed);
+  camera.position.addScaledVector(_joyRight, joySmooth.panX * panSpeed);
 
-  controls.target.addScaledVector(up, -joySmooth.panY * panSpeed);
-  camera.position.addScaledVector(up, -joySmooth.panY * panSpeed);
+  controls.target.addScaledVector(_joyUp, -joySmooth.panY * panSpeed);
+  camera.position.addScaledVector(_joyUp, -joySmooth.panY * panSpeed);
   scheduleCameraSave();
 }
 
@@ -1915,6 +2053,7 @@ function animate() {
   requestAnimationFrame(animate);
 
   const dt = Math.min(clock.getDelta(), 0.1);
+  elapsedTime += dt;
 
   if (totalSegments > 0 && printedMesh) {
     if (printSpeed > 0) {
@@ -1945,15 +2084,48 @@ function animate() {
     const tipY = currentSeg.start.y;
     const tipZ = THREE.MathUtils.lerp(currentSeg.start.z, currentSeg.end.z, frac);
 
-    gantryBridge.position.z = tipZ;
+    if (currentKinematics === 'bedslinger') {
+      bedAssembly.position.z = -tipZ;
+      gantryBridge.position.z = 0;
+    } else {
+      bedAssembly.position.z = 0;
+      gantryBridge.position.z = tipZ;
+    }
+
     toolhead.position.x = tipX;
     gantryYAssembly.position.y = BED_SURFACE_Y + tipY + 20;
 
+    // Subtle molten filament bead at nozzle tip when printing
+    if (printSpeed > 0) {
+      moltenTip.visible = true;
+      const pulse = 0.88 + Math.sin(elapsedTime * 22) * 0.18;
+      moltenTip.scale.setScalar(pulse);
+      if (currentModelHasEmbeddedColors && use3mfColors && currentSeg.color) {
+        moltenTipMaterial.color.copy(currentSeg.color);
+      } else {
+        moltenTipMaterial.color.set(appState.filamentColor);
+      }
+    } else {
+      moltenTip.visible = false;
+    }
+
     const totalLayers = layerStartIndices.length;
     const pct = Math.floor((segIdx / totalSegments) * 100);
-    const dirSymbol = printDirection === -1 ? ' ⏪' : '';
-    layerInfoEl.textContent = `Layer: ${currentSeg.layer} / ${totalLayers}${dirSymbol}`;
-    progressInfoEl.textContent = `${pct}%`;
+    if (
+      currentSeg.layer !== lastHudLayer ||
+      totalLayers !== lastHudTotalLayers ||
+      printDirection !== lastHudDir
+    ) {
+      lastHudLayer = currentSeg.layer;
+      lastHudTotalLayers = totalLayers;
+      lastHudDir = printDirection;
+      const dirSymbol = printDirection === -1 ? ' ⏪' : '';
+      layerInfoEl.textContent = `Layer: ${currentSeg.layer} / ${totalLayers}${dirSymbol}`;
+    }
+    if (pct !== lastHudPct) {
+      lastHudPct = pct;
+      progressInfoEl.textContent = `${pct}%`;
+    }
   }
 
   applySmoothJoystickCamera(dt);
