@@ -1310,10 +1310,55 @@ function loadDefaultModel() {
 // --- .STL & .3MF FILE LOADING + PERSISTENT INDEXEDDB STORAGE ---
 const stlLoader = new STLLoader();
 const modelInput = document.getElementById('modelInput');
+const modelStatusEl = document.getElementById('modelStatus');
 let hasLoadedCustomModel = false;
 
+function setModelStatus(text, isError = false) {
+  if (!modelStatusEl) return;
+  modelStatusEl.textContent = text;
+  modelStatusEl.classList.toggle('error', isError);
+}
+
+function getBaseFileName(pathStr) {
+  return String(pathStr || 'model.stl').split(/[\\/]/).pop();
+}
+
+function toFileUrl(filePath) {
+  if (filePath.startsWith('file://')) return filePath;
+  const normalized = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const encoded = normalized
+    .split('/')
+    .map((part, idx) => (idx === 0 && /^[a-zA-Z]:$/.test(part) ? part : encodeURIComponent(part)))
+    .join('/');
+  return 'file:///' + encoded;
+}
+
+function fetchLocalArrayBuffer(filePath) {
+  const fileUrl = toFileUrl(filePath);
+  return fetch(fileUrl)
+    .then(res => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.arrayBuffer();
+    })
+    .catch(() => new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', fileUrl, true);
+      xhr.responseType = 'arraybuffer';
+      xhr.onload = () => {
+        if ((xhr.status === 0 || (xhr.status >= 200 && xhr.status < 300)) && xhr.response) {
+          resolve(xhr.response);
+        } else {
+          reject(new Error(`XHR ${xhr.status}`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Failed to read local file'));
+      xhr.send();
+    }));
+}
+
 function loadModelFromBuffer(buffer, fileName, saveToStorage = true) {
-  const lowerName = fileName.toLowerCase();
+  const cleanName = getBaseFileName(fileName);
+  const lowerName = cleanName.toLowerCase();
 
   try {
     if (lowerName.endsWith('.3mf')) {
@@ -1323,21 +1368,25 @@ function loadModelFromBuffer(buffer, fileName, saveToStorage = true) {
       extractTrianglesFromGeometry(geometry, -Math.PI / 2);
     }
     hasLoadedCustomModel = true;
+    setModelStatus(`Loaded: ${cleanName}`, false);
   } catch (err) {
     console.error('Error loading model:', err);
+    setModelStatus(`Error loading ${cleanName}`, true);
     return;
   }
 
   if (saveToStorage) {
-    dbSet(MODEL_KEY, { name: fileName, buffer: buffer.slice(0) });
+    dbSet(MODEL_KEY, { name: cleanName, buffer: buffer.slice(0) });
   }
 }
 
 modelInput.addEventListener('change', (e) => {
-  const file = e.target.files[0];
+  const file = e.target.files && e.target.files[0];
   if (!file) return;
+  setModelStatus(`Loading ${file.name}...`, false);
   const reader = new FileReader();
   reader.onload = (ev) => loadModelFromBuffer(ev.target.result, file.name, true);
+  reader.onerror = () => setModelStatus(`Failed to read ${file.name}`, true);
   reader.readAsArrayBuffer(file);
   e.target.value = '';
 });
@@ -1901,14 +1950,28 @@ window.wallpaperPropertyListener = {
       setShowHud(properties.showhud.value, true);
     }
 
-    if (properties.modelfile && properties.modelfile.value) {
-      const filePath = properties.modelfile.value;
-      if (didWEPropChange('modelfile', filePath)) {
-        const fileUrl = filePath.startsWith('file://') ? filePath : 'file:///' + filePath.replace(/\\/g, '/');
-        fetch(fileUrl)
-          .then(res => res.arrayBuffer())
-          .then(buf => loadModelFromBuffer(buf, filePath, true))
-          .catch(() => { /* ignore */ });
+    if (properties.modelfile !== undefined) {
+      const filePath = properties.modelfile.value || '';
+      const serializedPath = JSON.stringify(filePath);
+      if (lastWEProps.modelfile !== serializedPath) {
+        const hadPrev = lastWEProps.modelfile !== undefined && lastWEProps.modelfile !== '""';
+        lastWEProps.modelfile = serializedPath;
+        try { localStorage.setItem(WE_LAST_PROPS_KEY, JSON.stringify(lastWEProps)); } catch (e) { /* ignore */ }
+
+        if (filePath) {
+          setModelStatus(`Loading ${getBaseFileName(filePath)}...`, false);
+          fetchLocalArrayBuffer(filePath)
+            .then(buf => loadModelFromBuffer(buf, filePath, true))
+            .catch(err => {
+              console.error('Error loading WE model file:', err);
+              setModelStatus(`Error loading ${getBaseFileName(filePath)}`, true);
+            });
+        } else if (hadPrev) {
+          hasLoadedCustomModel = false;
+          dbSet(MODEL_KEY, null);
+          loadDefaultModel();
+          setModelStatus('Default: Torus Knot', false);
+        }
       }
     }
 
