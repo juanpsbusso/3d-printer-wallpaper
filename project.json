@@ -1,6 +1,6 @@
 {
 	"contentrating" : "Everyone",
-	"description" : "Interactive 3D printing live wallpaper with selectable iconic printers (Voron 2.4, Bambu Lab X1C, Prusa MK4, Ender 3), CoreXY & Bedslinger kinematics, .3MF multicolor & .STL support, Night Mode, reverse loop playback, and analog camera joysticks.",
+	"description" : "Interactive 3D Printing Live Wallpaper featuring 4 iconic printers (Voron 2.4, Bambu Lab X1C, Prusa MK4 & Ender 3) with real CoreXY & Bedslinger kinematics, 6 built-in 3D models, custom .STL & multicolor .3MF support, Night Mode, reverse loop playback, and full camera controls.",
 	"file" : "index.html",
 	"general" : 
 	{
@@ -217,7 +217,7 @@
 				"order" : 0,
 				"text" : "ui_browse_properties_scheme_color",
 				"type" : "color",
-				"value" : "0.7529411764705882 0.7529411764705882 0.7529411764705882"
+				"value" : "0 0.66 1"
 			},
 			"showbedgrid" : 
 			{
