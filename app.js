@@ -1487,19 +1487,21 @@ function loadModelFromBuffer(buffer, fileName, saveToStorage = true) {
   }
 }
 
-modelInput.addEventListener('change', (e) => {
-  const file = e.target.files && e.target.files[0];
-  if (!file) return;
-  setModelStatus(`Loading ${file.name}...`, false);
-  const reader = new FileReader();
-  reader.onload = (ev) => loadModelFromBuffer(ev.target.result, file.name, true);
-  reader.onerror = () => {
-    setModelStatus(`Failed to read ${file.name}`, true);
-    showToast(`Failed to read ${file.name}`, true);
-  };
-  reader.readAsArrayBuffer(file);
-  e.target.value = '';
-});
+if (modelInput) {
+  modelInput.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    setModelStatus(`Loading ${file.name}...`, false);
+    const reader = new FileReader();
+    reader.onload = (ev) => loadModelFromBuffer(ev.target.result, file.name, true);
+    reader.onerror = () => {
+      setModelStatus(`Failed to read ${file.name}`, true);
+      showToast(`Failed to read ${file.name}`, true);
+    };
+    reader.readAsArrayBuffer(file);
+    e.target.value = '';
+  });
+}
 
 
 
