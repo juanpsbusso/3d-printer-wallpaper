@@ -1421,16 +1421,52 @@ function loadModelFromBuffer(buffer, fileName, saveToStorage = true) {
   }
 }
 
-modelInput.addEventListener('change', (e) => {
-  const file = e.target.files && e.target.files[0];
+function readPickedFile(file) {
   if (!file) return;
   setModelStatus(`Loading ${file.name}...`, false);
-  const reader = new FileReader();
-  reader.onload = (ev) => loadModelFromBuffer(ev.target.result, file.name, true);
-  reader.onerror = () => setModelStatus(`Failed to read ${file.name}`, true);
-  reader.readAsArrayBuffer(file);
+  file.arrayBuffer()
+    .then(buf => loadModelFromBuffer(buf, file.name, true))
+    .catch(err => {
+      setModelStatus(`Failed to read ${file.name}`, true);
+      showToast(`Failed to read ${file.name}: ${err.message}`, true);
+    });
+}
+
+modelInput.addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  readPickedFile(file);
   e.target.value = '';
 });
+
+// Open the native file explorer. Tries the File System Access API first
+// (separate code path in Chromium/CEF), then the classic <input type="file">.
+document.getElementById('loadModelBtn').addEventListener('click', async (e) => {
+  e.stopPropagation();
+  if (typeof window.showOpenFilePicker === 'function') {
+    try {
+      const [handle] = await window.showOpenFilePicker({
+        multiple: false,
+        excludeAcceptAllOption: false,
+        types: [{
+          description: '3D Models (.stl, .3mf)',
+          accept: { 'application/octet-stream': ['.stl', '.3mf'] }
+        }]
+      });
+      if (handle) readPickedFile(await handle.getFile());
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return; // user cancelled
+      console.warn('showOpenFilePicker failed, falling back to input:', err);
+    }
+  }
+  try {
+    modelInput.click();
+  } catch (err) {
+    showToast(`File dialog blocked: ${err.message}`, true);
+  }
+});
+
+
 
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => {
