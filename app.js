@@ -1323,37 +1323,76 @@ function getBaseFileName(pathStr) {
   return String(pathStr || 'model.stl').split(/[\\/]/).pop();
 }
 
-function toFileUrl(filePath) {
-  if (filePath.startsWith('file://')) return filePath;
-  const normalized = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
-  const encoded = normalized
+// Wallpaper Engine only whitelists the exact path the user picked, and its docs use
+// 'file:///' + value verbatim. Try that first, then a few normalized variants.
+function buildFileUrlCandidates(filePath) {
+  const raw = String(filePath);
+  if (/^(file|https?):\/\//i.test(raw)) return [raw];
+  const slashed = raw.replace(/\\/g, '/').replace(/^\/+/, '');
+  let decoded = slashed;
+  try { decoded = decodeURIComponent(slashed); } catch (e) { /* keep */ }
+  const encoded = decoded
     .split('/')
     .map((part, idx) => (idx === 0 && /^[a-zA-Z]:$/.test(part) ? part : encodeURIComponent(part)))
     .join('/');
-  return 'file:///' + encoded;
+  const list = [
+    'file:///' + raw,
+    'file:///' + slashed,
+    'file:///' + encodeURI(decoded),
+    'file:///' + encoded
+  ];
+  return [...new Set(list)];
 }
 
-function fetchLocalArrayBuffer(filePath) {
-  const fileUrl = toFileUrl(filePath);
-  return fetch(fileUrl)
-    .then(res => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.arrayBuffer();
-    })
-    .catch(() => new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('GET', fileUrl, true);
-      xhr.responseType = 'arraybuffer';
-      xhr.onload = () => {
-        if ((xhr.status === 0 || (xhr.status >= 200 && xhr.status < 300)) && xhr.response) {
-          resolve(xhr.response);
-        } else {
-          reject(new Error(`XHR ${xhr.status}`));
-        }
-      };
-      xhr.onerror = () => reject(new Error('Failed to read local file'));
-      xhr.send();
-    }));
+function xhrArrayBuffer(url) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', url, true);
+    xhr.responseType = 'arraybuffer';
+    xhr.onload = () => {
+      const ok = (xhr.status === 0 || (xhr.status >= 200 && xhr.status < 300));
+      if (ok && xhr.response && xhr.response.byteLength > 0) resolve(xhr.response);
+      else reject(new Error(`XHR ${xhr.status}`));
+    };
+    xhr.onerror = () => reject(new Error('XHR network error'));
+    xhr.send();
+  });
+}
+
+function fetchArrayBuffer(url) {
+  return fetch(url).then(res => {
+    if (!res.ok && res.status !== 0) throw new Error(`HTTP ${res.status}`);
+    return res.arrayBuffer();
+  }).then(buf => {
+    if (!buf || buf.byteLength === 0) throw new Error('Empty response');
+    return buf;
+  });
+}
+
+async function fetchLocalArrayBuffer(filePath) {
+  const candidates = buildFileUrlCandidates(filePath);
+  let lastErr = null;
+  for (const url of candidates) {
+    // XHR first: CEF in Wallpaper Engine handles file:// more reliably via XHR than fetch
+    try { return await xhrArrayBuffer(url); } catch (e) { lastErr = e; }
+    try { return await fetchArrayBuffer(url); } catch (e) { lastErr = e; }
+  }
+  console.error('All file URL candidates failed:', candidates, lastErr);
+  throw lastErr || new Error('Could not read file');
+}
+
+let toastTimeout = null;
+function showToast(text, isError = false) {
+  let el = document.getElementById('toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.className = isError ? 'show error' : 'show';
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => { el.className = ''; }, isError ? 9000 : 3500);
 }
 
 function loadModelFromBuffer(buffer, fileName, saveToStorage = true) {
@@ -1369,9 +1408,11 @@ function loadModelFromBuffer(buffer, fileName, saveToStorage = true) {
     }
     hasLoadedCustomModel = true;
     setModelStatus(`Loaded: ${cleanName}`, false);
+    showToast(`Loaded: ${cleanName}`);
   } catch (err) {
     console.error('Error loading model:', err);
-    setModelStatus(`Error loading ${cleanName}`, true);
+    setModelStatus(`Error parsing ${cleanName}`, true);
+    showToast(`Error parsing ${cleanName}: ${err.message}`, true);
     return;
   }
 
@@ -1953,7 +1994,8 @@ window.wallpaperPropertyListener = {
     if (properties.modelfile !== undefined) {
       const filePath = properties.modelfile.value || '';
       const serializedPath = JSON.stringify(filePath);
-      if (lastWEProps.modelfile !== serializedPath) {
+      // Retry every session if a path is set (a previous failed attempt must not block it forever)
+      if (filePath || lastWEProps.modelfile !== serializedPath) {
         const hadPrev = lastWEProps.modelfile !== undefined && lastWEProps.modelfile !== '""';
         lastWEProps.modelfile = serializedPath;
         try { localStorage.setItem(WE_LAST_PROPS_KEY, JSON.stringify(lastWEProps)); } catch (e) { /* ignore */ }
@@ -1964,7 +2006,8 @@ window.wallpaperPropertyListener = {
             .then(buf => loadModelFromBuffer(buf, filePath, true))
             .catch(err => {
               console.error('Error loading WE model file:', err);
-              setModelStatus(`Error loading ${getBaseFileName(filePath)}`, true);
+              setModelStatus(`Error reading ${getBaseFileName(filePath)}`, true);
+              showToast(`Could not read ${getBaseFileName(filePath)} (${err.message}). Path: ${filePath}`, true);
             });
         } else if (hadPrev) {
           hasLoadedCustomModel = false;
