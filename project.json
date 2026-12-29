@@ -85,10 +85,45 @@
 			"modelfile" : 
 			{
 				"fileType" : "any",
-				"index" : 3,
-				"order" : 103,
-				"text" : "Custom 3D Model (.stl / .3mf)",
+				"index" : 4,
+				"order" : 104,
+				"text" : "Custom 3D Model (Browse -> type *.stl or *.3mf in File Name + Enter)",
 				"type" : "file"
+			},
+			"modelpreset" : 
+			{
+				"index" : 3,
+				"options" : 
+				[
+					{
+						"label" : "Torus Knot",
+						"value" : "torus_knot"
+					},
+					{
+						"label" : "Twisted Spiral Vase",
+						"value" : "spiral_vase"
+					},
+					{
+						"label" : "Mechanical Spur Gear",
+						"value" : "spur_gear"
+					},
+					{
+						"label" : "Retro Rocket",
+						"value" : "rocket"
+					},
+					{
+						"label" : "Hollow Calibration Cube",
+						"value" : "calibration_cube"
+					},
+					{
+						"label" : "Twisted Crystal Tower",
+						"value" : "crystal_tower"
+					}
+				],
+				"order" : 103,
+				"text" : "Built-in 3D Model Preset",
+				"type" : "combo",
+				"value" : "torus_knot"
 			},
 			"nightedgecolor" : 
 			{

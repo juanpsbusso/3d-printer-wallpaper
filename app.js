@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { unzipSync, strFromU8 } from 'fflate';
 import { buildPrinterAssembly, PRINTER_MODELS } from './printers.js';
+import { createPresetGeometry, MODEL_PRESETS } from './presets.js';
 
 // --- GENERAL CONFIGURATION & PERSISTENT STATE ---
 const BED_SIZE = 160;
@@ -18,6 +19,7 @@ const WE_LAST_PROPS_KEY = 'weLastSnapshot_v7';
 
 const defaultSettings = {
   printerModel: 'voron',
+  modelPreset: 'torus_knot',
   showHud: true,
   filamentColor: '#00a8ff',
   use3mfColors: true,
@@ -1302,9 +1304,27 @@ function orderSegmentObjects(segObjs) {
   return result;
 }
 
-function loadDefaultModel() {
-  const geo = new THREE.TorusKnotGeometry(28, 9, 120, 20, 2, 3);
+function loadPresetModel(presetId, clearCustomStorage = false, persist = true) {
+  const validId = MODEL_PRESETS[presetId] ? presetId : 'torus_knot';
+  appState.modelPreset = validId;
+  if (typeof modelPresetSelect !== 'undefined' && modelPresetSelect) {
+    modelPresetSelect.value = validId;
+  }
+
+  const geo = createPresetGeometry(validId);
   extractTrianglesFromGeometry(geo, 0);
+  geo.dispose();
+
+  hasLoadedCustomModel = false;
+  if (clearCustomStorage) {
+    dbSet(MODEL_KEY, null);
+  }
+  setModelStatus(`Preset: ${MODEL_PRESETS[validId].name}`, false);
+  if (persist) saveSettings();
+}
+
+function loadDefaultModel() {
+  loadPresetModel(appState.modelPreset || 'torus_knot', false, false);
 }
 
 // --- .STL & .3MF FILE LOADING + PERSISTENT INDEXEDDB STORAGE ---
@@ -1608,6 +1628,7 @@ lockCameraBtn.addEventListener('click', () => setCameraLocked(!isCameraLocked, t
 lockCameraToggle.addEventListener('change', (e) => setCameraLocked(e.target.checked, true));
 
 // --- CUSTOMIZATION & MODEL TRANSFORM CONTROLS ---
+const modelPresetSelect = document.getElementById('modelPresetSelect');
 const printerModelSelect = document.getElementById('printerModelSelect');
 const filamentInput = document.getElementById('filamentColor');
 const use3mfColorsToggle = document.getElementById('use3mfColorsToggle');
@@ -1798,6 +1819,9 @@ function wrapAngleDeg(deg) {
 
 function applyAllSettingsToScene(shouldSlice = false) {
   setPrinterModel(appState.printerModel, false);
+  if (modelPresetSelect) {
+    modelPresetSelect.value = MODEL_PRESETS[appState.modelPreset] ? appState.modelPreset : 'torus_knot';
+  }
   setShowHud(appState.showHud, false);
   use3mfColors = appState.use3mfColors;
   use3mfColorsToggle.checked = appState.use3mfColors;
@@ -1849,6 +1873,10 @@ applyAllSettingsToScene(false);
   }
 })();
 
+modelPresetSelect.addEventListener('change', (e) => {
+  loadPresetModel(e.target.value, true, true);
+  showToast(`Preset: ${MODEL_PRESETS[appState.modelPreset].name}`);
+});
 printerModelSelect.addEventListener('change', (e) => setPrinterModel(e.target.value, true));
 showHudToggle.addEventListener('change', (e) => setShowHud(e.target.checked, true));
 
@@ -1986,6 +2014,11 @@ window.wallpaperPropertyListener = {
         uiContainer.classList.add('collapsed');
         toggleUiBtn.classList.remove('active');
       }
+    }
+
+    if (properties.modelpreset !== undefined && didWEPropChange('modelpreset', properties.modelpreset.value)) {
+      loadPresetModel(properties.modelpreset.value, true, true);
+      showToast(`Preset: ${MODEL_PRESETS[appState.modelPreset].name}`);
     }
 
     if (properties.printermodel !== undefined && didWEPropChange('printermodel', properties.printermodel.value)) {

@@ -331,6 +331,19 @@ select.select-input option {
   color: #fca5a5;
 }
 
+.model-hint {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  opacity: 0.8;
+  text-align: center;
+  line-height: 1.35;
+}
+
+.model-hint code {
+  color: var(--accent-hover);
+  font-family: Consolas, monospace;
+}
+
 #toast {
   position: fixed;
   left: 50%;
