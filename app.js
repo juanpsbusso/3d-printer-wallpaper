@@ -204,6 +204,31 @@ controls.addEventListener('change', scheduleCameraSave);
 controls.addEventListener('end', scheduleCameraSave);
 canvas.addEventListener('pointerdown', () => window.focus());
 
+// Reliable mouse-wheel zoom on window (capture phase) for both browser and Wallpaper Engine CEF
+const _wheelOffset = new THREE.Vector3();
+window.addEventListener('wheel', (e) => {
+  if (isCameraLocked) return;
+  if (e.target && e.target.closest && e.target.closest('#ui-container')) return;
+  e.preventDefault();
+  e.stopPropagation();
+
+  const rawDelta = e.deltaY !== 0 ? e.deltaY : -(e.wheelDelta || 0);
+  if (rawDelta === 0) return;
+
+  const dir = Math.sign(rawDelta);
+  const factor = dir > 0 ? 1.09 : 1 / 1.09;
+  _wheelOffset.subVectors(camera.position, controls.target);
+  const newRadius = THREE.MathUtils.clamp(
+    _wheelOffset.length() * factor,
+    controls.minDistance,
+    controls.maxDistance
+  );
+  _wheelOffset.setLength(newRadius);
+  camera.position.copy(controls.target).add(_wheelOffset);
+  controls.update();
+  scheduleCameraSave();
+}, { passive: false, capture: true });
+
 // --- LIGHTING ---
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.42);
 scene.add(ambientLight);
@@ -490,18 +515,39 @@ function setPrinterModel(modelId, persist = true) {
   if (persist) saveSettings();
 }
 
+const ISO_CORNERS = [
+  [205, 105, 225],   // Front-Right
+  [205, 105, -225],  // Back-Right
+  [-205, 105, -225], // Back-Left
+  [-205, 105, 225]   // Front-Left
+];
+let isoCornerIndex = 0;
+let lastCameraPreset = null;
+
 function applyCameraPreset(view) {
   const focusY = BED_SURFACE_Y + 38;
+  const isoBtn = document.querySelector('#tab-camera button[data-cam="view-iso"]');
 
   if (view === 'view-front') {
+    lastCameraPreset = 'view-front';
+    if (isoBtn) isoBtn.textContent = 'Iso';
     controls.target.set(0, focusY, 0);
     camera.position.set(0, focusY + 12, 275);
   } else if (view === 'view-top') {
+    lastCameraPreset = 'view-top';
+    if (isoBtn) isoBtn.textContent = 'Iso';
     controls.target.set(0, BED_SURFACE_Y + 15, 0);
     camera.position.set(0, BED_SURFACE_Y + 290, 25);
   } else {
+    if (lastCameraPreset === 'view-iso') {
+      isoCornerIndex = (isoCornerIndex + 1) % ISO_CORNERS.length;
+    }
+    lastCameraPreset = 'view-iso';
+    const [cx, cyOffset, cz] = ISO_CORNERS[isoCornerIndex];
+    if (isoBtn) isoBtn.textContent = `Iso ${isoCornerIndex + 1}`;
     controls.target.set(0, focusY, 0);
-    camera.position.set(205, focusY + 105, 225);
+    camera.position.set(cx, focusY + cyOffset, cz);
+    showToast(`Isometric Corner ${isoCornerIndex + 1} / 4`);
   }
   controls.update();
   scheduleCameraSave();
