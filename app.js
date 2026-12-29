@@ -1991,6 +1991,40 @@ window.wallpaperPropertyListener = {
       setShowHud(properties.showhud.value, true);
     }
 
+    // Wallpaper Engine "file" properties only accept images/videos, so custom models are
+    // read from the project's own 'models/' folder (relative paths are always allowed).
+    if (properties.modelname !== undefined) {
+      const rawName = String(properties.modelname.value || '').trim().replace(/^["']|["']$/g, '');
+      const fileName = getBaseFileName(rawName);
+      const serialized = JSON.stringify(fileName);
+      const hadPrev = lastWEProps.modelname !== undefined && lastWEProps.modelname !== '""';
+      lastWEProps.modelname = serialized;
+      try { localStorage.setItem(WE_LAST_PROPS_KEY, JSON.stringify(lastWEProps)); } catch (e) { /* ignore */ }
+
+      if (fileName) {
+        const lower = fileName.toLowerCase();
+        if (!lower.endsWith('.stl') && !lower.endsWith('.3mf')) {
+          showToast(`"${fileName}" must end in .stl or .3mf`, true);
+        } else {
+          const url = 'models/' + encodeURIComponent(fileName);
+          setModelStatus(`Loading ${fileName}...`, false);
+          xhrArrayBuffer(url)
+            .catch(() => fetchArrayBuffer(url))
+            .then(buf => loadModelFromBuffer(buf, fileName, true))
+            .catch(err => {
+              console.error('Error loading model from models/ folder:', err);
+              setModelStatus(`Not found: models/${fileName}`, true);
+              showToast(`Not found: models/${fileName} — copy the file into the wallpaper's "models" folder`, true);
+            });
+        }
+      } else if (hadPrev) {
+        hasLoadedCustomModel = false;
+        dbSet(MODEL_KEY, null);
+        loadDefaultModel();
+        setModelStatus('Default: Torus Knot', false);
+      }
+    }
+
     if (properties.modelfile !== undefined) {
       const filePath = properties.modelfile.value || '';
       const serializedPath = JSON.stringify(filePath);
