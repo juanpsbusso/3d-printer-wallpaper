@@ -1421,49 +1421,18 @@ function loadModelFromBuffer(buffer, fileName, saveToStorage = true) {
   }
 }
 
-function readPickedFile(file) {
-  if (!file) return;
-  setModelStatus(`Loading ${file.name}...`, false);
-  file.arrayBuffer()
-    .then(buf => loadModelFromBuffer(buf, file.name, true))
-    .catch(err => {
-      setModelStatus(`Failed to read ${file.name}`, true);
-      showToast(`Failed to read ${file.name}: ${err.message}`, true);
-    });
-}
-
 modelInput.addEventListener('change', (e) => {
   const file = e.target.files && e.target.files[0];
-  readPickedFile(file);
+  if (!file) return;
+  setModelStatus(`Loading ${file.name}...`, false);
+  const reader = new FileReader();
+  reader.onload = (ev) => loadModelFromBuffer(ev.target.result, file.name, true);
+  reader.onerror = () => {
+    setModelStatus(`Failed to read ${file.name}`, true);
+    showToast(`Failed to read ${file.name}`, true);
+  };
+  reader.readAsArrayBuffer(file);
   e.target.value = '';
-});
-
-// Open the native file explorer. Tries the File System Access API first
-// (separate code path in Chromium/CEF), then the classic <input type="file">.
-document.getElementById('loadModelBtn').addEventListener('click', async (e) => {
-  e.stopPropagation();
-  if (typeof window.showOpenFilePicker === 'function') {
-    try {
-      const [handle] = await window.showOpenFilePicker({
-        multiple: false,
-        excludeAcceptAllOption: false,
-        types: [{
-          description: '3D Models (.stl, .3mf)',
-          accept: { 'application/octet-stream': ['.stl', '.3mf'] }
-        }]
-      });
-      if (handle) readPickedFile(await handle.getFile());
-      return;
-    } catch (err) {
-      if (err && err.name === 'AbortError') return; // user cancelled
-      console.warn('showOpenFilePicker failed, falling back to input:', err);
-    }
-  }
-  try {
-    modelInput.click();
-  } catch (err) {
-    showToast(`File dialog blocked: ${err.message}`, true);
-  }
 });
 
 
@@ -2025,40 +1994,6 @@ window.wallpaperPropertyListener = {
 
     if (properties.showhud !== undefined && didWEPropChange('showhud', properties.showhud.value)) {
       setShowHud(properties.showhud.value, true);
-    }
-
-    // Wallpaper Engine "file" properties only accept images/videos, so custom models are
-    // read from the project's own 'models/' folder (relative paths are always allowed).
-    if (properties.modelname !== undefined) {
-      const rawName = String(properties.modelname.value || '').trim().replace(/^["']|["']$/g, '');
-      const fileName = getBaseFileName(rawName);
-      const serialized = JSON.stringify(fileName);
-      const hadPrev = lastWEProps.modelname !== undefined && lastWEProps.modelname !== '""';
-      lastWEProps.modelname = serialized;
-      try { localStorage.setItem(WE_LAST_PROPS_KEY, JSON.stringify(lastWEProps)); } catch (e) { /* ignore */ }
-
-      if (fileName) {
-        const lower = fileName.toLowerCase();
-        if (!lower.endsWith('.stl') && !lower.endsWith('.3mf')) {
-          showToast(`"${fileName}" must end in .stl or .3mf`, true);
-        } else {
-          const url = 'models/' + encodeURIComponent(fileName);
-          setModelStatus(`Loading ${fileName}...`, false);
-          xhrArrayBuffer(url)
-            .catch(() => fetchArrayBuffer(url))
-            .then(buf => loadModelFromBuffer(buf, fileName, true))
-            .catch(err => {
-              console.error('Error loading model from models/ folder:', err);
-              setModelStatus(`Not found: models/${fileName}`, true);
-              showToast(`Not found: models/${fileName} — copy the file into the wallpaper's "models" folder`, true);
-            });
-        }
-      } else if (hadPrev) {
-        hasLoadedCustomModel = false;
-        dbSet(MODEL_KEY, null);
-        loadDefaultModel();
-        setModelStatus('Default: Torus Knot', false);
-      }
     }
 
     if (properties.modelfile !== undefined) {

@@ -82,13 +82,13 @@
 				"type" : "bool",
 				"value" : false
 			},
-			"modelname" : 
+			"modelfile" : 
 			{
+				"fileType" : "any",
 				"index" : 3,
 				"order" : 103,
-				"text" : "Custom Model: file name inside the wallpaper's 'models' folder (e.g. benchy.stl or part.3mf). Leave empty for default.",
-				"type" : "textinput",
-				"value" : ""
+				"text" : "Custom 3D Model (.stl / .3mf)",
+				"type" : "file"
 			},
 			"nightedgecolor" : 
 			{

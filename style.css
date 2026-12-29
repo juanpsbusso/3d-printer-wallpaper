@@ -316,12 +316,7 @@ select.select-input option {
 }
 
 .file-btn input[type="file"] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
+  display: none;
 }
 
 .model-status {

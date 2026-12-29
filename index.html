@@ -45,9 +45,11 @@
     <!-- TAB 1: MODEL & PRINT -->
     <div id="tab-model" class="tab-content active">
       <div class="control-group">
-        <button type="button" id="loadModelBtn" class="file-btn">📂 Load .STL / .3MF File</button>
-        <input type="file" id="modelInput" accept=".stl,.3mf" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" />
-        <div id="modelStatus" class="model-status">Default: Torus Knot · In Wallpaper Engine: put files in the "models" folder and type the name in the properties panel</div>
+        <label class="file-btn">
+          📂 Load .STL / .3MF File
+          <input type="file" id="modelInput" accept=".stl,.3mf" />
+        </label>
+        <div id="modelStatus" class="model-status">Default: Torus Knot</div>
       </div>
 
       <div class="control-group row">
